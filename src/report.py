@@ -3,12 +3,6 @@ import argparse
 import json
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import pandas as pd
-
 from .readme import put_results
 from .transform import LAKE
 
@@ -16,18 +10,29 @@ OUT = Path("results")
 
 
 def borough_totals(daily):
-    daily = daily.assign(fare_sum=daily.avg_fare * daily.trips,
-                         speed_sum=daily.avg_speed_mph * daily.trips)
-    totals = daily.groupby("pu_borough").agg(
-        trips=("trips", "sum"), revenue=("revenue", "sum"),
-        fare_sum=("fare_sum", "sum"), speed_sum=("speed_sum", "sum"),
-    )
-    totals["avg_fare"] = totals.pop("fare_sum") / totals.trips
-    totals["avg_speed_mph"] = totals.pop("speed_sum") / totals.trips
-    return totals.sort_values("trips", ascending=False).reset_index()
+    by_borough = {}
+    for day in daily:
+        total = by_borough.setdefault(day.pu_borough, {
+            "trips": 0, "revenue": 0.0, "fare_sum": 0.0, "speed_sum": 0.0,
+        })
+        total["trips"] += day.trips
+        total["revenue"] += day.revenue
+        total["fare_sum"] += day.avg_fare * day.trips
+        total["speed_sum"] += day.avg_speed_mph * day.trips
+    rows = [
+        {"pu_borough": borough, "trips": t["trips"], "revenue": t["revenue"],
+         "avg_fare": t["fare_sum"] / t["trips"], "avg_speed_mph": t["speed_sum"] / t["trips"]}
+        for borough, t in by_borough.items()
+    ]
+    return sorted(rows, key=lambda row: (-row["trips"], row["pu_borough"]))
 
 
 def main(lake=LAKE, month=None):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import pandas as pd
+
     OUT.mkdir(exist_ok=True)
     d = pd.read_parquet(lake / "daily_borough")
     h = pd.read_parquet(lake / "hourly_zone")
@@ -37,7 +42,7 @@ def main(lake=LAKE, month=None):
         h = h[pd.to_datetime(h.pickup_date.astype(str)).dt.strftime("%Y-%m") == month]
     if d.empty:
         raise ValueError(f"No trip aggregates found for {month or 'the requested period'}")
-    b = borough_totals(d)
+    b = pd.DataFrame(borough_totals(d.dropna(subset=["pu_borough"]).itertuples(index=False)))
     hour = h.groupby("pickup_hour").trips.sum()
     top = h.groupby("pu_zone").trips.sum().nlargest(10).reset_index()
     fig, ax = plt.subplots(1, 2, figsize=(12, 4))
