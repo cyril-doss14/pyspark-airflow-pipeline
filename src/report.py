@@ -1,4 +1,5 @@
 """Summarise everything in the lake into results/ and the README."""
+import argparse
 import json
 from pathlib import Path
 
@@ -14,13 +15,29 @@ from .transform import LAKE
 OUT = Path("results")
 
 
-def main(lake=LAKE):
+def borough_totals(daily):
+    daily = daily.assign(fare_sum=daily.avg_fare * daily.trips,
+                         speed_sum=daily.avg_speed_mph * daily.trips)
+    totals = daily.groupby("pu_borough").agg(
+        trips=("trips", "sum"), revenue=("revenue", "sum"),
+        fare_sum=("fare_sum", "sum"), speed_sum=("speed_sum", "sum"),
+    )
+    totals["avg_fare"] = totals.pop("fare_sum") / totals.trips
+    totals["avg_speed_mph"] = totals.pop("speed_sum") / totals.trips
+    return totals.sort_values("trips", ascending=False).reset_index()
+
+
+def main(lake=LAKE, month=None):
     OUT.mkdir(exist_ok=True)
     d = pd.read_parquet(lake / "daily_borough")
     h = pd.read_parquet(lake / "hourly_zone")
     d["pickup_date"] = pd.to_datetime(d.pickup_date.astype(str))
-    b = d.groupby("pu_borough").agg(trips=("trips", "sum"), revenue=("revenue", "sum"), avg_fare=("avg_fare", "mean"),
-                                    avg_speed_mph=("avg_speed_mph", "mean")).sort_values("trips", ascending=False).reset_index()
+    if month:
+        d = d[d.pickup_date.dt.strftime("%Y-%m") == month].copy()
+        h = h[pd.to_datetime(h.pickup_date.astype(str)).dt.strftime("%Y-%m") == month]
+    if d.empty:
+        raise ValueError(f"No trip aggregates found for {month or 'the requested period'}")
+    b = borough_totals(d)
     hour = h.groupby("pickup_hour").trips.sum()
     top = h.groupby("pu_zone").trips.sum().nlargest(10).reset_index()
     fig, ax = plt.subplots(1, 2, figsize=(12, 4))
@@ -50,4 +67,6 @@ Busiest pickup zones:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--month")
+    main(month=parser.parse_args().month)

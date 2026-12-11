@@ -34,7 +34,41 @@ make airflow           # optional: local Airflow UI at http://localhost:8080 wit
 ## Results
 
 <!-- RESULTS:START -->
-_Run `make run` to fill this section with your numbers._
+### Results
+
+31 days · 2,825,472 clean trips · $77,254,630 in fares and charges.
+
+By pickup borough:
+
+| pu_borough    |   trips |       revenue |   avg_fare |   avg_speed_mph |
+|:--------------|--------:|--------------:|-----------:|----------------:|
+| Manhattan     | 2535188 | 57,708,693.95 |      14.91 |           10.18 |
+| Queens        |  253113 | 18,328,742.59 |      52.86 |           24.87 |
+| Brooklyn      |   21852 |    726,944.17 |      28.89 |           12.52 |
+| Unknown       |    9101 |    246,665.84 |      18.71 |           11.77 |
+| Bronx         |    5692 |    202,139.16 |      32.44 |           13.16 |
+| N/A           |     480 |     37,874.71 |      68.21 |           28.02 |
+| Staten Island |      31 |      2,172.98 |      53.52 |           27.18 |
+| EWR           |      15 |      1,396.63 |      74.61 |           32.41 |
+
+Busiest pickup zones:
+
+| pu_zone                      |   trips |
+|:-----------------------------|--------:|
+| Midtown Center               |  138159 |
+| Upper East Side South        |  138121 |
+| JFK Airport                  |  135759 |
+| Upper East Side North        |  132030 |
+| Midtown East                 |  102994 |
+| Times Sq/Theatre District    |  101438 |
+| Penn Station/Madison Sq West |  100587 |
+| Lincoln Square East          |  100200 |
+| LaGuardia Airport            |   86758 |
+| Upper West Side South        |   85153 |
+
+![demand](results/demand.png)
+
+The January 2024 NYC TLC input contained 2,964,624 trips. The pipeline retained 2,825,472 across all 31 days. The quality gate found zero rows with invalid amounts or distances and zero null boroughs. Three tests passed. The run used the local Makefile with Spark. The Airflow service was outside this run.
 <!-- RESULTS:END -->
 
 ## Design notes

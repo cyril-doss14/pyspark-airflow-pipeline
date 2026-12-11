@@ -6,7 +6,7 @@ run:
 	python -m src.download --month $(MONTH)
 	python -m src.transform --month $(MONTH)
 	python -m src.quality --month $(MONTH)
-	python -m src.report
+	python -m src.report --month $(MONTH)
 test:
 	python -m pytest -q
 airflow:  # local Airflow with this DAG folder
