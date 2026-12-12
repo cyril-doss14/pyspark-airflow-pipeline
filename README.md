@@ -1,41 +1,36 @@
-# PySpark pipeline with Airflow
+# PySpark and Airflow Taxi Pipeline
 
-A monthly batch pipeline over **NYC yellow-taxi trips** (about 3 million rows a month): download → clean and enrich with **PySpark** → partitioned Parquet "lake" → data-quality gate → report, orchestrated by an **Airflow** DAG.
+A monthly NYC taxi pipeline with partitioned Parquet and a quality gate.
+
+## Key results
+
+<!-- KEY:START -->
+| Metric | Value |
+|---|---:|
+| Clean trips | 2,825,472 |
+| Days covered | 31 |
+| Total fares and charges | $77,254,630.03 |
+<!-- KEY:END -->
+
+![NYC taxi trip volume by date and hour](results/demand.png)
+
+[![GitHub Actions](https://github.com/cyril-doss14/pyspark-airflow-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/cyril-doss14/pyspark-airflow-pipeline/actions/workflows/ci.yml) ![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB) [![MIT licence](https://img.shields.io/badge/Licence-MIT-28704A)](LICENSE)
+
+## Problem
+
+Build an auditable batch pipeline that can reprocess a month without replacing other periods.
 
 ## Data
 
-The [NYC Taxi & Limousine Commission trip records](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page): one Parquet file per month, plus the taxi-zone lookup, from the TLC's public bucket. No account is needed.
+[NYC TLC trip records](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page) and the public taxi-zone lookup.
 
-## Pipeline
+## Approach
 
-```
-download ──► transform (Spark) ──► quality_gate ──► report
-```
-
-- **Clean**: keep trips inside the month, 0.1–100 miles, $2.50–$500 fares, 1–240 minutes and 1–6 passengers, and drop exact duplicates.
-- **Enrich**: broadcast-join pickup zones and boroughs, and add speed, pickup date and hour.
-- **Write**: Parquet partitioned by `pickup_date` with dynamic partition overwrite, so re-running a month replaces only that month.
-  - `trips_clean/`: the cleaned trips.
-  - `daily_borough/`: trips, revenue, average fare, average speed and card tip rate per day and borough.
-  - `hourly_zone/`: demand per zone and hour.
-- **Quality gate**: fails the run if any days are missing, if more than 1% of trips have no borough, or if any bad amounts got through.
-- **Airflow**: `dags/nyc_taxi_monthly.py` runs monthly with retries, processes the month published two months earlier, and every task is safe to re-run.
-
-## Run it
-
-```bash
-python -m venv .venv && source .venv/bin/activate
-make setup             # PySpark needs Java 11 or 17 installed
-make run MONTH=2024-01 # whole pipeline for one month, writes results/ and updates this README
-make test              # Spark unit tests on small in-memory data
-make airflow           # optional: local Airflow UI at http://localhost:8080 with the DAG loaded
-```
+Clean and enrich records in PySpark, write date partitions, validate the month, then aggregate demand. The Airflow DAG defines the same task order.
 
 ## Results
 
 <!-- RESULTS:START -->
-### Results
-
 31 days · 2,825,472 clean trips · $77,254,630 in fares and charges.
 
 By pickup borough:
@@ -66,13 +61,30 @@ Busiest pickup zones:
 | LaGuardia Airport            |   86758 |
 | Upper West Side South        |   85153 |
 
-![demand](results/demand.png)
 
 The January 2024 NYC TLC input contained 2,964,624 trips. The pipeline retained 2,825,472 across all 31 days. The quality gate found zero rows with invalid amounts or distances and zero null boroughs. Three tests passed. The run used the local Makefile with Spark. The Airflow service was outside this run.
 <!-- RESULTS:END -->
 
-## Design notes
+## What I'd do next
 
-- Partitioning by date keeps month re-runs cheap and lets downstream queries skip whole folders.
-- The zone table is tiny, so it's broadcast to every executor instead of being shuffled.
-- The quality gate raises an exception, so Airflow marks the run failed and doesn't publish a bad month.
+Run the DAG in an Airflow environment and verify a month retry, cross-month isolation and alerting.
+
+## How to run
+
+Use Java 17 and Python 3.11. The Makefile runs the pipeline with local Spark. An Airflow scheduler run is outside the reported benchmark.
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+make setup
+make run MONTH=2024-01
+make test
+```
+
+Metrics and charts go to `results/`. Runs update the results in this README.
+
+## What I learned
+
+- I use calendar-month arithmetic for published monthly data.
+- I weight monthly averages by trip volume.
+- I put validation before the reporting task so a failed batch cannot publish a report.
